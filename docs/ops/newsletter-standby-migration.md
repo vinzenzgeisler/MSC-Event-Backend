@@ -187,7 +187,10 @@ Owner execution order after review (do not merge without review):
    every historical row exists: compare to the retirement inventory/rehearsal.
    A missing 0068 causes a hard failure, not an automatic migration. Review
    migrations separately before any schema change.
-4. Test login and `/admin/marshals/workspace` with an authorized account; verify
+4. Restoring connectivity restores **all retained HTTP routes**, not only helper
+   routes. Review published registration forms/event availability before the
+   owner run; this change adds no helper-only API firewall.
+   Test login and `/admin/marshals/workspace` with an authorized account; verify
    historical records, editing and export in the browser. Do not record personal
    data in Actions artifacts. Keep all four Event schedules disabled for this
    helper-only use. Backend HTTP routes and Cognito were not removed by the

@@ -153,4 +153,80 @@ RDS remains online.
 
 ## RDS retirement and reopening
 
-`retire-rds` (needs a post-cutover manual snapshot ID) verifies the cutover marker, frozen legacy writes and the snapshot, disables the Event schedules that need PostgreSQL, then deletes `dreiecksrennen-prod-postgres-public` with a final snapshot while retaining automated backups. The data stack's CloudFormation drift is intentional. To reopen: restore the final snapshot as `dreiecksrennen-prod-postgres-public` in the same subnet group, security group and parameter group, re-enable the schedules by deploying `main`, and reconnect to the *current* newsletter store; never overwrite DynamoDB from the snapshot.
+`retire-rds` (needs a post-cutover manual snapshot ID) verifies the cutover marker, frozen legacy writes and the snapshot, disables the Event schedules that need PostgreSQL, then deletes `dreiecksrennen-prod-postgres-public` with a final snapshot while retaining automated backups. The data stack's CloudFormation drift is intentional. To reopen: restore the final snapshot as `dreiecksrennen-prod-postgres-public` in the same subnet group, security group and parameter group, keep schedules disabled and follow the restore-only reopening procedure below; retain the *current* newsletter store; never overwrite DynamoDB from the snapshot.
+
+### Restore-only helper reopening (protected `reopen-rds`)
+
+**Do not follow the older “deploy main” instruction above.** Restoring the
+original identifier does not import/adopt a new physical DB into CloudFormation.
+The existing stack still references the deleted resource. Ordinary production
+CI now fails closed before *any* stack deployment. This is intentionally a
+restore-only reopening, not a general Event relaunch. CFN adoption needs a
+separate reviewed remove-with-Retain/import plan (including cross-stack exports);
+do not run a normal data-stack update or an import against its existing logical
+resource. No speculative import is attempted by this workflow.
+
+Owner execution order after review (do not merge without review):
+
+1. Select the reviewed branch/commit in **Newsletter standby preparation**,
+   `action=reopen-rds`,
+   `snapshot_id=dreiecksrennen-prod-postgres-public-final-retire-43632920320`.
+   Approve its `prod` environment deployment. Do not approve the normal main
+   deployment: it is deliberately blocked. No production run was dispatched
+   during implementation.
+2. The workflow verifies account, exact encrypted final snapshot, existing
+   retained stack topology, disabled Event schedules, frozen legacy functions,
+   and the independent newsletter writer. It restores the original identifier,
+   subnet group, SG, parameter group and deployed `db.t3.micro` class; enables
+   deletion protection, 30-day template backup retention and 100 GiB storage
+   autoscaling. No temporary DB is deleted and no DynamoDB writes occur.
+3. Wait for `available` and the metadata-only SQL artifact. SQL uses verified
+   RDS TLS and existing Secrets Manager credentials. Helpers, participations,
+   daily assignments, areas, shifts and area/shift assignments must all be
+   queryable (therefore migration 0068 must exist). Counts are not proof that
+   every historical row exists: compare to the retirement inventory/rehearsal.
+   A missing 0068 causes a hard failure, not an automatic migration. Review
+   migrations separately before any schema change.
+4. Test login and `/admin/marshals/workspace` with an authorized account; verify
+   historical records, editing and export in the browser. Do not record personal
+   data in Actions artifacts. Keep all four Event schedules disabled for this
+   helper-only use. Backend HTTP routes and Cognito were not removed by the
+   retirement script, so no backend/frontend deployment should be needed.
+5. Optionally run **Production data backup**, `mode=audit`, approving `prod`;
+   then `mode=snapshot` for a new recovery point once acceptance is complete.
+   Leave `PROD_NEWSLETTER_LEGACY_WRITES_ENABLED=false` permanently.
+
+A failed restore is **not** cleaned up destructively. A retry accepts only a DB
+carrying this snapshot's `ReopenedFromSnapshot` tag, and rechecks topology and
+endpoint. If the restored endpoint differs from the retained CFN `DbEndpoint`,
+stop: the workflow deliberately refuses stale backend exports/secret metadata.
+Do not guess a new hostname or redeploy the drifted stack. A separately reviewed
+endpoint/secret/export reconciliation is then required. An outdated secret
+password similarly fails the TLS SQL check; never log/overwrite credentials.
+
+Email, privacy-retention, EventHub maintenance and RacePic reconciliation remain
+disabled, as in retirement. Do not re-enable them merely to use helper CRUD:
+retention may immediately delete aged records and an old transactional outbox
+may send stale mail. Before a full Event relaunch, audit these queues/policies,
+verify frozen newsletter handling, and explicitly approve each schedule. The
+current DynamoDB newsletter remains authoritative; never run copy/final/cutover
+from the restored database.
+
+Access: create/invite a Cognito user in the retained production User Pool and
+assign **`marshal_manager`** (not full `admin`); this role has `marshals.read`,
+`marshals.write`, `marshals.export`. The employee signs in at
+`https://event.msc-oberlausitz.de/admin/login` and completes the initial password
+challenge. Send invitation/password privately using Cognito's normal invite
+flow, not Actions logs. Existing enabled users keep their account. Actual login
+and helper CRUD require owner-run acceptance; HTTP 200 on the login shell alone
+is not authentication proof.
+
+Verification boundary: local build/newsletter tests and CI validate code, not
+production restore. AWS credentials are only available through the protected
+workflow; a live CFN change set/drift check was not executed locally. The
+workflow makes no CFN changes, so it cannot replace/delete the restored DB.
+A live snapshot restore has **not** been rehearsed by this change; the owner run
+is still required. Estimated incremental cost in eu-central-1: roughly
+USD 20–35/month for Single-AZ db.t3.micro, 20 GiB storage and public IPv4,
+plus excess backups/snapshots, burst credits and request-based services. This
+is a planning range, not a measured AWS quote; inspect actual storage and bill.

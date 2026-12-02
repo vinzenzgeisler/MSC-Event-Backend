@@ -28,7 +28,7 @@ export DB_HOST="$(output DbEndpoint)" DB_PORT="$(output DbPort)" DB_NAME="$(outp
 export DB_USER=eventadmin DB_SSL=true DB_SSL_REJECT_UNAUTHORIZED=true
 # Match the deployed template rather than silently accepting a new CDK shape.
 template="$(aws cloudformation get-template --stack-name "$stack" --query TemplateBody --output json)"
-props="$(jq -ec '[.Resources[] | select(.Type=="AWS::RDS::DBInstance") | .Properties] | if length==1 then .[0] else error("Expected one DB") end' <<< "$template")"
+props="$(jq -ec '(if type=="string" then fromjson else . end) | [.Resources[] | select(.Type=="AWS::RDS::DBInstance") | .Properties] | if length==1 then .[0] else error("Expected one DB") end' <<< "$template")"
 class="$(jq -er '.DBInstanceClass | select(type=="string")' <<< "$props")"
 [[ "$class" == db.t3.micro ]]
 [[ "$(jq -r '.PubliclyAccessible' <<< "$props")" == true ]]

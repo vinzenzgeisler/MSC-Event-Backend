@@ -49,6 +49,9 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Offline reopen command-contract tests
+        run: python3 scripts/tests/reopen-rds.test.py
+
       - name: API tests
         run: npm --workspace api test
 
@@ -513,6 +516,13 @@ jobs:
           PROD_COMMERCE_CHECKOUT: ${{ vars.PROD_COMMERCE_CHECKOUT }}
           PROD_COMMERCE_SETTLEMENT: ${{ vars.PROD_COMMERCE_SETTLEMENT }}
           PROD_COMMERCE_FREE_TO_PAID_CONVERSION: ${{ vars.PROD_COMMERCE_FREE_TO_PAID_CONVERSION }}
+
+      # The retired/restored physical instance is NOT adopted by restoring its name.
+      # Block all ordinary prod deployments until a separate reviewed CFN adoption.
+      - name: Refuse deployment while production data stack has retirement drift
+        run: |
+          echo 'Production data stack is frozen after RDS retirement. Use newsletter-standby reopen-rds; CloudFormation adoption requires a separate reviewed change.' >&2
+          exit 1
 
       - name: Deploy Prod base stacks
         run: >

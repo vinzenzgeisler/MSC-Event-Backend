@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Restore only. Never deploy the drifted stack, mutate newsletter, or start jobs.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'rc=$?; echo "::error::reopen precondition failed at line ${LINENO}: ${BASH_COMMAND}" >&2; exit $rc' ERR
 region="${AWS_REGION:?}"
 account="${AWS_ACCOUNT_ID:?}"
 snapshot="${RESTORE_SNAPSHOT_ID:?}"

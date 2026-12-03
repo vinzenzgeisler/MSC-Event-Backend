@@ -26,7 +26,10 @@ elif cmd=='rds describe-db-snapshots':
 elif cmd=='lambda get-function-configuration':
  print('true' if 'dreiecksrennen-prod-newsletter-standby-api' in args else ('true' if os.environ.get('CASE')=='legacy-active' else 'false'))
 elif cmd=='events list-rules':
- emit({'Rules':[dict(Name='EmailWorkerSchedule',State='ENABLED' if os.environ.get('CASE')=='schedule-active' else 'DISABLED')]})
+ if os.environ.get('CASE')=='no-schedules': emit({'Rules':[dict(Name='other-rule',State='ENABLED')]}); sys.exit()
+ active=os.environ.get('CASE')=='schedule-active' and not os.path.exists(os.environ['CREATED']+'.disabled')
+ emit({'Rules':[dict(Name='dreiecksrennen-prod-api-st-EmailWorkerSchedule1A2B',State='ENABLED' if active else 'DISABLED'),dict(Name='unrelated-EmailWorkerSchedule',State='ENABLED')]})
+elif cmd=='events disable-rule': open(os.environ['CREATED']+'.disabled','w').close()
 elif cmd=='rds describe-db-instances':
  if not os.path.exists(os.environ['CREATED']):
   print('AccessDenied' if os.environ.get('CASE')=='access-denied' else '(DBInstanceNotFound)',file=sys.stderr); sys.exit(1)
@@ -63,12 +66,20 @@ class ReopenContract(unittest.TestCase):
         self.assertIn('--deletion-protection', calls)
 
     def test_preconditions_prevent_restore(self):
-        for case in ['legacy-active', 'schedule-active', 'access-denied']:
+        for case in ['legacy-active', 'no-schedules', 'access-denied']:
             with self.subTest(case=case):
                 code, calls, manifest = self.run_case(case)
                 self.assertNotEqual(code, 0)
                 self.assertNotIn('restore-db-instance-from-db-snapshot', calls)
                 self.assertFalse(manifest)
+
+    def test_active_schedule_is_disabled_before_restore(self):
+        code, calls, manifest = self.run_case('schedule-active')
+        self.assertEqual(code, 0)
+        self.assertTrue(manifest)
+        self.assertLess(calls.index('events disable-rule'), calls.index('restore-db-instance-from-db-snapshot'))
+        self.assertIn('dreiecksrennen-prod-api-st-EmailWorkerSchedule1A2B', calls)
+        self.assertNotIn('unrelated-EmailWorkerSchedule', calls.split('disable-rule')[1].splitlines()[0])
 
     def test_wrong_snapshot(self):
         self.assertNotEqual(self.run_case(snapshot='other')[0], 0)

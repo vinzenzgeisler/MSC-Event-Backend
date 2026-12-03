@@ -42,8 +42,20 @@ for function in dreiecksrennen-prod-api-handler dreiecksrennen-prod-privacy-rete
 done
 [[ "$(aws lambda get-function-configuration --function-name dreiecksrennen-prod-newsletter-standby-api --query 'Environment.Variables.NEWSLETTER_WRITE_ENABLED' --output text)" == true ]]
 # Any active Event schedule is a hard stop, including on retries.
-rules="$(aws events list-rules --name-prefix dreiecksrennen-prod-api-stack --output json)"
-jq -e '[.Rules[] | select(.Name | test("EmailWorkerSchedule|PrivacyRetentionSchedule|EventHubMaintenanceSchedule|RacePicUploadReconcilerSchedule"))] | length>0 and all(.[]; .State=="DISABLED")' <<< "$rules" >/dev/null
+# Rule names are CFN-generated and may be truncated; match on all rules, not a prefix.
+event_rules() {
+  aws events list-rules --output json | jq -c '[.Rules[] | select((.Name | startswith("dreiecksrennen-prod")) and (.Name | test("EmailWorkerSchedul|PrivacyRetentionSchedul|EventHubMaintenanceSchedul|RacePicUploadReconcilerSchedul"))) | {Name, State}]'
+}
+rules="$(event_rules)"
+echo "Event schedules before reopen: $rules"
+jq -e 'length>0' <<< "$rules" >/dev/null || { echo '::error::No Event schedules found' >&2; exit 1; }
+# Disable before the database exists so no queued mail or retention job runs against restored data.
+for rule in $(jq -r '.[] | select(.State!="DISABLED") | .Name' <<< "$rules"); do
+  aws events disable-rule --name "$rule"
+done
+rules="$(event_rules)"
+echo "Event schedules after disable: $rules"
+jq -e 'length>0 and all(.[]; .State=="DISABLED")' <<< "$rules" >/dev/null
 # A missing instance must be the specific service error, never an auth/network error.
 errfile="$(mktemp)"
 trap 'rm -f "$errfile"' EXIT

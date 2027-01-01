@@ -5,7 +5,8 @@ trap 'rc=$?; echo "::error::reopen precondition failed at line ${LINENO}: ${BASH
 region="${AWS_REGION:?}"
 account="${AWS_ACCOUNT_ID:?}"
 snapshot="${RESTORE_SNAPSHOT_ID:?}"
-[[ "$snapshot" == 'dreiecksrennen-prod-postgres-public-final-retire-43632920320' ]]
+# Only final snapshots written by retire-rds are valid reopen sources.
+[[ "$snapshot" =~ ^dreiecksrennen-prod-postgres-public-final-retire-[0-9]+$ ]]
 [[ "${PROD_NEWSLETTER_LEGACY_WRITES_ENABLED:?}" == false ]]
 [[ "$(aws sts get-caller-identity --query Account --output text)" == "$account" ]]
 export AWS_DEFAULT_REGION="$region"

@@ -82,7 +82,16 @@ class ReopenContract(unittest.TestCase):
         self.assertNotIn('unrelated-EmailWorkerSchedule', calls.split('disable-rule')[1].splitlines()[0])
 
     def test_wrong_snapshot(self):
-        self.assertNotEqual(self.run_case(snapshot='other')[0], 0)
+        for snapshot in ['other', 'dreiecksrennen-prod-postgres-public-manual-1', SNAP+'-x']:
+            with self.subTest(snapshot=snapshot):
+                code, calls, manifest = self.run_case(snapshot=snapshot)
+                self.assertNotEqual(code, 0)
+                self.assertNotIn('restore-db-instance-from-db-snapshot', calls)
+
+    def test_later_final_retire_snapshot(self):
+        code, calls, manifest = self.run_case(snapshot='dreiecksrennen-prod-postgres-public-final-retire-99999999999')
+        self.assertEqual(code, 0)
+        self.assertTrue(manifest)
 
     def test_endpoint_mismatch(self):
         code, calls, manifest = self.run_case('endpoint-mismatch')

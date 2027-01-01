@@ -33,10 +33,19 @@ read -r snap_status snap_source snap_encrypted snap_created < <(aws rds describe
 [[ "$(date -u -d "$snap_created" +%s)" -gt "$(date -u -d "$cutover" +%s)" ]]
 
 # Stop Event schedules that would only fail without the database.
-for rule in $(aws events list-rules --name-prefix dreiecksrennen-prod-api-stack --region "$region" \
-    --query "Rules[?contains(Name,'EmailWorkerSchedule') || contains(Name,'PrivacyRetentionSchedule') || contains(Name,'EventHubMaintenanceSchedule') || contains(Name,'RacePicUploadReconcilerSchedule')].Name" --output text); do
+# Rule names are CFN-generated and may be truncated; match on all rules, not a prefix.
+event_rules() {
+  aws events list-rules --region "$region" --output json | jq -c '[.Rules[] | select((.Name | startswith("dreiecksrennen-prod")) and (.Name | test("EmailWorkerSchedul|PrivacyRetentionSchedul|EventHubMaintenanceSchedul|RacePicUploadReconcilerSchedul"))) | {Name, State}]'
+}
+rules="$(event_rules)"
+echo "Event schedules before retire: $rules"
+jq -e 'length>0' <<< "$rules" >/dev/null || { echo '::error::No Event schedules found' >&2; exit 1; }
+for rule in $(jq -r '.[] | select(.State!="DISABLED") | .Name' <<< "$rules"); do
   aws events disable-rule --name "$rule" --region "$region"
 done
+rules="$(event_rules)"
+echo "Event schedules after disable: $rules"
+jq -e 'length>0 and all(.[]; .State=="DISABLED")' <<< "$rules" >/dev/null
 
 aws rds modify-db-instance --db-instance-identifier "$source_id" --no-deletion-protection \
   --apply-immediately --region "$region" >/dev/null
